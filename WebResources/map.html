@@ -1,43 +1,92 @@
 <!DOCTYPE html>
-<html>
+<html lang="ja">
 <head>
 <meta charset="UTF-8">
-<title>GSI Tiles on Leaflet</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.6.0/dist/leaflet.css"
-  integrity="sha512-xwE/Az9zrjBIphAcBb3F6JVqxf46+CDLwfLMHloNu6KEQCAWi6HcDUbeOfBIptF7tcCzusKFjFw2yuvEpDL9wQ=="
-  crossorigin=""/>
-<script src="https://unpkg.com/leaflet@1.6.0/dist/leaflet.js"
-  integrity="sha512-gZwIG9x3wUXg2hdXF6+rVkLF/0Vi9U8D2Ntg4Ga5I5BZpVkVxlJWbSQtXPSiUTtC0TjtGOmxa1AJPuV0CPthew=="
-  crossorigin=""></script>
-
+<title>地理院地図</title>
+<link rel="stylesheet" href="ya_mapiframe_leaflet.css">
+<script src="ya_mapiframe_leaflet.js"></script>
 <style>
-  body {padding: 0; margin: 0}
-  html, body, #map {height: 90%; width: 100%;}
+  html, body {height: 100%; margin: 0; padding: 0;}
+  body {display: flex; flex-direction: column; font-family: sans-serif;}
+  #map {flex: 1 1 auto; min-height: 0;}
+  #message {padding: 8px; background: #fde7e9; color: #a80000;}
+  #message[hidden], #btn-move[hidden] {display: none;}
+  #btn-move {align-self: flex-start;}
 </style>
 </head>
 
 <body>
+<div id="message" role="alert" hidden></div>
 <div id="map"></div>
-<button class="btn btn-default" id="btn-move">Move</button>
+<button id="btn-move" type="button">Move</button>
 <script>
-var map = L.map('map');
+// URL の # 以降で表示する位置を受け取る。例: ya_map.html#lat=35.360556&lng=138.727778&zoom=12&name=%E5%AF%8C%E5%A3%AB%E5%B1%B1
+// # 以降はサーバーに送信されない。また、# 以降だけが変わった場合は、ページを読み込み直さずに位置を変更できる
+(function () {
+  var MIN_ZOOM = 2, MAX_ZOOM = 18, DEFAULT_ZOOM = 15;
+  var message = document.getElementById("message");
+  var button = document.getElementById("btn-move");
+  function show(text) {
+    message.textContent = text;
+    message.hidden = !text;
+  }
+  if (!window.L) {
+    show("地図の表示に必要なファイルを読み込めませんでした。Web リソース ya_mapiframe_leaflet.js があることを確認してください。");
+    button.hidden = true;
+    return;
+  }
 
-L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', {
-  attribution: "<a href='https://maps.gsi.go.jp/development/ichiran.html' target='_blank'>地理院タイル</a>"
-}).addTo(map);
+  var map = L.map("map", {minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM});
+  var marker = null;
+  L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+    maxZoom: MAX_ZOOM,
+    attribution: "<a href='https://maps.gsi.go.jp/development/ichiran.html' target='_blank' rel='noopener'>地理院タイル</a>"
+  }).addTo(map);
 
-map.setView([35.3622222, 138.7313889], 5);
+  // 空の文字列は 0 ではなく、値がないものとして扱う
+  function number(params, name, min, max) {
+    var text = (params.get(name) || "").trim();
+    var value = text === "" ? NaN : Number(text);
+    return value >= min && value <= max ? value : null;
+  }
 
-document.addEventListener("DOMContentLoaded", (event) => {
+  function update() {
+    var params = new URLSearchParams(location.hash.slice(1));
+    var given = params.has("lat") || params.has("lng");
+    var lat = number(params, "lat", -90, 90);
+    var lng = number(params, "lng", -180, 180);
+    if (marker) {
+      marker.remove();
+      marker = null;
+    }
+    button.hidden = given;
+    if (!given || lat === null || lng === null) {
+      show(given ? "緯度または経度が正しくないため、位置を表示できません。" : "");
+      map.invalidateSize();
+      map.setView([35.3622222, 138.7313889], 5);
+      return;
+    }
+    show("");
+    map.invalidateSize();
+    var zoom = number(params, "zoom", MIN_ZOOM, MAX_ZOOM);
+    map.setView([lat, lng], zoom === null ? DEFAULT_ZOOM : Math.round(zoom));
+    marker = L.circleMarker([lat, lng], {radius: 9, color: "#a80000", weight: 3, fillColor: "#ff4d4d", fillOpacity: 0.7}).addTo(map);
+    var name = (params.get("name") || "").trim();
+    if (name) {
+      // 名前を HTML として解釈させない
+      var label = document.createElement("span");
+      label.textContent = name;
+      marker.bindTooltip(label, {permanent: true, direction: "top", offset: [0, -10]});
+    }
+  }
 
-document.getElementById("btn-move").addEventListener(
-  "click",
-  () => {
+  button.addEventListener("click", function () {
     map.setView([35.4622222, 138.8313889], 8);
-  },
-  false,
-);
-});
+  });
+  window.addEventListener("hashchange", update);
+  window.addEventListener("resize", function () { map.invalidateSize(); });
+  update();
+})();
 </script>
 </body>
 </html>
